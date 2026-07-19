@@ -22,7 +22,10 @@ describe('e2e pipeline (offline)', () => {
     const adapter = makeFileAdapter({ inputPath: input, outDir: dir });
     const engine = makeGenreEngine({
       mb: { lookupRecording: async () => null },
-      lastfm: { topTags: async (artist) => (artist === '周杰伦' ? [{ tag: 'mandopop', weight: 100 }] : []) },
+      lastfm: {
+        topTags: async (artist) => (artist === '周杰伦' ? [{ tag: 'mandopop', weight: 100 }] : []),
+        artistTags: async () => [],
+      },
       cache: makeFileCache(join(dir, 'cache')),
       getServiceTags: (t) => adapter.getServiceTags(t),
     });

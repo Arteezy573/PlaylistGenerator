@@ -46,4 +46,35 @@ describe('makeLastfmClient', () => {
     expect(params.get('api_key')).toBe('test-api-key');
     expect(params.get('format')).toBe('json');
   });
+
+  it('artistTags returns weighted tags sorted descending', async () => {
+    const client = makeLastfmClient({ apiKey: 'k', fetchFn: fakeFetch({
+      toptags: { tag: [
+        { name: 'C-pop', count: 100 },
+        { name: 'chinese', count: 80 },
+      ] },
+    }) });
+    expect(await client.artistTags('周杰伦')).toEqual([
+      { tag: 'C-pop', weight: 100 },
+      { tag: 'chinese', weight: 80 },
+    ]);
+  });
+
+  it('artistTags returns [] when the response has no tags', async () => {
+    const client = makeLastfmClient({ apiKey: 'k', fetchFn: fakeFetch({ toptags: { tag: [] } }) });
+    expect(await client.artistTags('x')).toEqual([]);
+  });
+
+  it('builds correct request to artist.gettoptags with only the artist param', async () => {
+    const { fetchFn, calls } = capturingFetch({ toptags: { tag: [] } });
+    const client = makeLastfmClient({ apiKey: 'test-api-key', fetchFn });
+    await client.artistTags('周杰伦');
+    expect(calls).toHaveLength(1);
+    const params = calls[0].url.searchParams;
+    expect(params.get('method')).toBe('artist.gettoptags');
+    expect(params.get('artist')).toBe('周杰伦');
+    expect(params.get('track')).toBeNull();
+    expect(params.get('api_key')).toBe('test-api-key');
+    expect(params.get('format')).toBe('json');
+  });
 });
