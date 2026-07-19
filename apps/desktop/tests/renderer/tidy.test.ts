@@ -30,4 +30,15 @@ describe('tidy state', () => {
     s = toggleBucket(s, 'Unclassified'); // exclude
     expect(toSaveGroups(s)).toEqual([{ name: 'My Pop', songIds: ['s1'] }]);
   });
+  it('drops an included bucket that has zero songs', () => {
+    let s = initTidy(classified);
+    s = moveSong(s, 's1', 'Pop', 'Unclassified'); // Pop is now empty but still included
+    expect(toSaveGroups(s)).toEqual([{ name: 'Unclassified', songIds: ['s2', 's1'] }]);
+  });
+  it('drops an included, non-empty bucket with a whitespace-only name, but keeps one with a trimmed name', () => {
+    let s = initTidy(classified);
+    s = renameBucket(s, 'Pop', '   ');
+    s = renameBucket(s, 'Unclassified', '  Chill  ');
+    expect(toSaveGroups(s)).toEqual([{ name: 'Chill', songIds: ['s2'] }]);
+  });
 });

@@ -1,7 +1,58 @@
-import React from 'react';
-import type { ClassifiedBucket } from '../../shared/types.js';
+import React, { useEffect, useMemo, useState } from 'react';
+import type { SongRow, ClassifiedBucket } from '../../shared/types.js';
 
 export function Library({ onClassified }: { onClassified: (c: ClassifiedBucket[]) => void }): React.JSX.Element {
-  void onClassified;
-  return <div />;
+  const [songs, setSongs] = useState<SongRow[]>([]);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [query, setQuery] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => { window.api.getLikedSongs().then(setSongs); }, []);
+
+  const shown = useMemo(
+    () => songs.filter((s) => (s.title + s.artist).toLowerCase().includes(query.toLowerCase())),
+    [songs, query],
+  );
+
+  const toggle = (id: string) =>
+    setSelected((prev) => {
+      const next = new Set(prev);
+      next.has(id) ? next.delete(id) : next.add(id);
+      return next;
+    });
+
+  const organize = async () => {
+    setBusy(true);
+    try {
+      onClassified(await window.api.classify([...selected]));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div>
+      <h2>Your liked songs</h2>
+      <input placeholder="Search" value={query} onChange={(e) => setQuery(e.target.value)} />
+      <button onClick={() => setSelected(new Set(shown.map((s) => s.id)))}>Select all</button>
+      <ul>
+        {shown.map((s) => (
+          <li key={s.id}>
+            <label>
+              <input
+                type="checkbox"
+                aria-label={`select ${s.title}`}
+                checked={selected.has(s.id)}
+                onChange={() => toggle(s.id)}
+              />
+              <span>{s.title}</span> - {s.artist}
+            </label>
+          </li>
+        ))}
+      </ul>
+      <button disabled={busy || selected.size === 0} onClick={organize}>
+        Organize selected ({selected.size})
+      </button>
+    </div>
+  );
 }
