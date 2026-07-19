@@ -128,7 +128,7 @@ git commit -m "chore: scaffold TypeScript project with vitest"
 - Produces:
   - `interface Track { id: string; title: string; artist: string; album?: string; isrc?: string; mbid?: string; sourceService: string }`
   - `interface PlaylistRef { id: string; name: string }`
-  - `interface MusicServiceAdapter { name: string; authenticate(): Promise<void>; getSavedTracks(): Promise<Track[]>; getServiceTags(track: Track): Promise<string[]>; ensurePlaylist(name: string): Promise<PlaylistRef>; setPlaylistTracks(pl: PlaylistRef, trackIds: string[]): Promise<void> }`
+  - `interface MusicServiceAdapter { name: string; authenticate(): Promise<void>; getSavedTracks(): Promise<Track[]>; getServiceTags(track: Track): Promise<string[]>; findPlaylist(name: string): Promise<PlaylistRef | null>; createPlaylist(name: string): Promise<PlaylistRef>; getPlaylistTracks(pl: PlaylistRef): Promise<string[]>; setPlaylistTracks(pl: PlaylistRef, trackIds: string[]): Promise<void> }`
   - `function trackKey(t: Track): string` - stable identity for caching (ISRC if present, else normalized `artist|title`).
 
 - [ ] **Step 1: Write the failing test**
@@ -179,7 +179,12 @@ export interface MusicServiceAdapter {
   authenticate(): Promise<void>;
   getSavedTracks(): Promise<Track[]>;
   getServiceTags(track: Track): Promise<string[]>;
-  ensurePlaylist(name: string): Promise<PlaylistRef>;
+  // Read-only lookup: returns null when no managed playlist of this name exists.
+  // Keeps dry-run side-effect-free (never creates a playlist just to inspect it).
+  findPlaylist(name: string): Promise<PlaylistRef | null>;
+  createPlaylist(name: string): Promise<PlaylistRef>;
+  getPlaylistTracks(pl: PlaylistRef): Promise<string[]>;
+  // Idempotent: make the playlist contain exactly trackIds.
   setPlaylistTracks(pl: PlaylistRef, trackIds: string[]): Promise<void>;
 }
 
@@ -842,7 +847,7 @@ git commit -m "feat: add idempotent playlist diff"
   - `interface RunReport { buckets: BucketReport[]; unresolved: number }`
   - `function run(adapter: MusicServiceAdapter, engine: { resolve(t: Track): Promise<{ bucket: Bucket }> }, opts: RunOptions): Promise<RunReport>`
 
-Behavior: get saved tracks; resolve each to a bucket; group track ids by bucket; for each non-empty bucket, `ensurePlaylist(prefix+bucket)`, diff against no known current state via `setPlaylistTracks` unless `dryRun`. For v1 the desired list fully replaces contents, so it calls `setPlaylistTracks(pl, desiredIds)` (idempotent by full-set replace); diff counts are reported for visibility using the previous saved-tracks snapshot is out of scope - report `toAdd = total`, `toRemove = 0` when current is unknown. Skip `Unclassified` write only if empty.
+Behavior: get saved tracks; resolve each to a bucket; group track ids by bucket. For each non-empty bucket: `findPlaylist(prefix+bucket)` (read-only); read its current track ids via `getPlaylistTracks` (or `[]` when the playlist doesn't exist yet); compute the real diff with `diffPlaylist(current, desired)` and report truthful `toAdd`/`toRemove` counts. Only when `!dryRun`: create the playlist if `findPlaylist` returned null (`createPlaylist`), then `setPlaylistTracks(pl, desired)` (idempotent full replace). Dry-run performs zero writes and zero creates - it only reads. `unresolved` = size of the `Unclassified` bucket.
 
 - [ ] **Step 1: Write the failing test**
 
@@ -852,17 +857,21 @@ import { describe, it, expect, vi } from 'vitest';
 import { run } from '../../src/core/orchestrator.js';
 import { MusicServiceAdapter, Track } from '../../src/core/domain.js';
 
-function makeAdapter(tracks: Track[]) {
+// currentByName: pre-existing managed playlists and their current track ids.
+function makeAdapter(tracks: Track[], currentByName: Record<string, string[]> = {}) {
+  const createPlaylist = vi.fn(async (name: string) => ({ id: name, name }));
   const setPlaylistTracks = vi.fn(async () => {});
   const adapter: MusicServiceAdapter = {
     name: 'test',
     authenticate: async () => {},
     getSavedTracks: async () => tracks,
     getServiceTags: async () => [],
-    ensurePlaylist: async (name) => ({ id: name, name }),
+    findPlaylist: async (name) => (name in currentByName ? { id: name, name } : null),
+    createPlaylist,
+    getPlaylistTracks: async (pl) => currentByName[pl.name] ?? [],
     setPlaylistTracks,
   };
-  return { adapter, setPlaylistTracks };
+  return { adapter, createPlaylist, setPlaylistTracks };
 }
 
 const tracks: Track[] = [
@@ -876,16 +885,28 @@ const engine = {
 
 describe('run', () => {
   it('groups tracks into prefixed playlists and writes them', async () => {
-    const { adapter, setPlaylistTracks } = makeAdapter(tracks);
+    const { adapter, createPlaylist, setPlaylistTracks } = makeAdapter(tracks);
     const report = await run(adapter, engine, { dryRun: false });
+    expect(createPlaylist).toHaveBeenCalledWith('[Auto] Pop');
     expect(setPlaylistTracks).toHaveBeenCalledWith({ id: '[Auto] Pop', name: '[Auto] Pop' }, ['t1']);
     expect(setPlaylistTracks).toHaveBeenCalledWith({ id: '[Auto] Rock', name: '[Auto] Rock' }, ['t2']);
     expect(report.buckets.map((b) => b.bucket).sort()).toEqual(['Pop', 'Rock']);
   });
 
-  it('does not write in dry-run mode', async () => {
-    const { adapter, setPlaylistTracks } = makeAdapter(tracks);
+  it('reports a truthful diff against existing playlist contents', async () => {
+    // [Auto] Pop already contains t1 and a stale tX; desired is just [t1].
+    const { adapter } = makeAdapter(tracks, { '[Auto] Pop': ['t1', 'tX'] });
+    const report = await run(adapter, engine, { dryRun: true });
+    const pop = report.buckets.find((b) => b.bucket === 'Pop')!;
+    expect(pop.toAdd).toBe(0);      // t1 already present
+    expect(pop.toRemove).toBe(1);   // tX should be removed
+    expect(pop.total).toBe(1);
+  });
+
+  it('does not write or create in dry-run mode', async () => {
+    const { adapter, createPlaylist, setPlaylistTracks } = makeAdapter(tracks);
     await run(adapter, engine, { dryRun: true });
+    expect(createPlaylist).not.toHaveBeenCalled();
     expect(setPlaylistTracks).not.toHaveBeenCalled();
   });
 });
@@ -902,6 +923,7 @@ Expected: FAIL - module not found.
 ```ts
 import { MusicServiceAdapter, Track } from './domain.js';
 import { Bucket } from '../taxonomy.js';
+import { diffPlaylist } from './diff.js';
 
 export interface RunOptions {
   dryRun: boolean;
@@ -938,13 +960,22 @@ export async function run(
   }
 
   const buckets: BucketReport[] = [];
-  for (const [bucket, ids] of byBucket) {
+  for (const [bucket, desired] of byBucket) {
     const playlistName = `${prefix}${bucket}`;
+    const existing = await adapter.findPlaylist(playlistName);
+    const current = existing ? await adapter.getPlaylistTracks(existing) : [];
+    const { toAdd, toRemove } = diffPlaylist(current, desired);
     if (!opts.dryRun) {
-      const pl = await adapter.ensurePlaylist(playlistName);
-      await adapter.setPlaylistTracks(pl, ids);
+      const pl = existing ?? (await adapter.createPlaylist(playlistName));
+      await adapter.setPlaylistTracks(pl, desired);
     }
-    buckets.push({ bucket, playlistName, toAdd: ids.length, toRemove: 0, total: ids.length });
+    buckets.push({
+      bucket,
+      playlistName,
+      toAdd: toAdd.length,
+      toRemove: toRemove.length,
+      total: desired.length,
+    });
   }
 
   return {
@@ -957,7 +988,7 @@ export async function run(
 - [ ] **Step 4: Run test to verify it passes**
 
 Run: `npx vitest run tests/core/orchestrator.test.ts`
-Expected: PASS (2 tests).
+Expected: PASS (3 tests).
 
 - [ ] **Step 5: Commit**
 
@@ -976,7 +1007,7 @@ git commit -m "feat: add core orchestrator pipeline"
 **Interfaces:**
 - Consumes: `MusicServiceAdapter`, `Track`, `PlaylistRef` (Task 2).
 - Produces:
-  - `function makeFileAdapter(opts: { inputPath: string; outDir: string }): MusicServiceAdapter` - reads tracks from a JSON array file; `getServiceTags` reads an optional `tags: string[]` field on the track; `ensurePlaylist`/`setPlaylistTracks` write `<outDir>/<sanitized name>.json`.
+  - `function makeFileAdapter(opts: { inputPath: string; outDir: string }): MusicServiceAdapter` - reads tracks from a JSON array file; `getServiceTags` reads an optional `tags: string[]` field on the track; each managed playlist is the file `<outDir>/<sanitized name>.json` holding `{ name, trackIds }`. `findPlaylist` returns a ref iff that file exists (else null); `getPlaylistTracks` reads the file's `trackIds` (or `[]` if missing); `createPlaylist` returns a ref without writing; `setPlaylistTracks` writes/overwrites the file (full replace).
 
 - [ ] **Step 1: Write the failing test**
 
@@ -1004,10 +1035,19 @@ describe('file adapter', () => {
     expect(tracks[0].id).toBe('t1');
     expect(await adapter.getServiceTags(tracks[0])).toEqual(['rock']);
 
-    const pl = await adapter.ensurePlaylist('[Auto] Rock');
+    // No playlist file yet: findPlaylist returns null, getPlaylistTracks of a
+    // fresh ref is empty.
+    expect(await adapter.findPlaylist('[Auto] Rock')).toBeNull();
+
+    const pl = await adapter.createPlaylist('[Auto] Rock');
     await adapter.setPlaylistTracks(pl, ['t1']);
     const written = JSON.parse(await readFile(join(dir, 'Auto Rock.json'), 'utf8'));
     expect(written).toEqual({ name: '[Auto] Rock', trackIds: ['t1'] });
+
+    // After writing, findPlaylist locates it and getPlaylistTracks round-trips.
+    const found = await adapter.findPlaylist('[Auto] Rock');
+    expect(found).not.toBeNull();
+    expect(await adapter.getPlaylistTracks(found!)).toEqual(['t1']);
   });
 });
 ```
@@ -1047,8 +1087,24 @@ export function makeFileAdapter(opts: { inputPath: string; outDir: string }): Mu
     async getServiceTags(track: Track): Promise<string[]> {
       return tagsById.get(track.id) ?? [];
     },
-    async ensurePlaylist(name: string): Promise<PlaylistRef> {
+    async findPlaylist(name: string): Promise<PlaylistRef | null> {
+      try {
+        await readFile(join(opts.outDir, `${sanitize(name)}.json`), 'utf8');
+        return { id: name, name };
+      } catch {
+        return null;
+      }
+    },
+    async createPlaylist(name: string): Promise<PlaylistRef> {
       return { id: name, name };
+    },
+    async getPlaylistTracks(pl: PlaylistRef): Promise<string[]> {
+      try {
+        const raw = await readFile(join(opts.outDir, `${sanitize(pl.name)}.json`), 'utf8');
+        return (JSON.parse(raw) as { trackIds: string[] }).trackIds;
+      } catch {
+        return [];
+      }
     },
     async setPlaylistTracks(pl: PlaylistRef, trackIds: string[]): Promise<void> {
       await mkdir(opts.outDir, { recursive: true });
@@ -1085,7 +1141,7 @@ git commit -m "feat: add file adapter for offline E2E"
   - `interface NeteaseApi { likelist: Fn; song_detail: Fn; playlist_create: Fn; user_playlist: Fn; playlist_tracks: Fn; playlist_detail: Fn }` (structural type over the used endpoints)
   - `function makeNeteaseAdapter(deps: { cookie: string; uid: string; api: NeteaseApi }): MusicServiceAdapter`
 
-Notes: inject `api` (the `NeteaseCloudMusicApi` module functions) so tests pass a fake. `getSavedTracks` = `likelist` (ids) → `song_detail` (batch). `getServiceTags` returns `[]` (NetEase exposes no per-track genre; falls through to Unclassified). `ensurePlaylist` finds an owned playlist by name via `user_playlist` or creates via `playlist_create`. `setPlaylistTracks`: read current via `playlist_detail`, `diffPlaylist`, then `playlist_tracks` add/del ops.
+Notes: inject `api` (the `NeteaseCloudMusicApi` module functions) so tests pass a fake. `getSavedTracks` = `likelist` (ids) → `song_detail` (batch). `getServiceTags` returns `[]` (NetEase exposes no per-track genre; falls through to Unclassified). `findPlaylist` looks up an owned playlist by name via `user_playlist`, returning its ref or null. `createPlaylist` calls `playlist_create`. `getPlaylistTracks` reads `playlist_detail` and returns the current track ids as strings. `setPlaylistTracks` makes the playlist contain exactly `trackIds`: since NetEase's API is add/del-based, it reads current via `playlist_detail`, computes `diffPlaylist`, then issues `playlist_tracks` add/del ops (the adapter reconciles internally; the orchestrator's separate read is for reporting).
 
 - [ ] **Step 1: Write the failing test**
 
@@ -1115,13 +1171,27 @@ describe('netease adapter', () => {
     expect(tracks[0]).toMatchObject({ id: '111', title: '晴天', artist: '周杰伦', album: '叶惠美', sourceService: 'netease' });
   });
 
-  it('creates a playlist when none exists and adds tracks', async () => {
+  it('findPlaylist returns null when no owned playlist matches', async () => {
     const api = fakeApi();
     const adapter = makeNeteaseAdapter({ cookie: 'c', uid: '1', api });
-    const pl = await adapter.ensurePlaylist('[Auto] Pop');
-    await adapter.setPlaylistTracks(pl, ['111']);
+    expect(await adapter.findPlaylist('[Auto] Pop')).toBeNull();
+  });
+
+  it('createPlaylist creates and setPlaylistTracks adds the diff', async () => {
+    const api = fakeApi();
+    const adapter = makeNeteaseAdapter({ cookie: 'c', uid: '1', api });
+    const pl = await adapter.createPlaylist('[Auto] Pop');
     expect(api.playlist_create).toHaveBeenCalled();
+    expect(pl).toEqual({ id: '900', name: '[Auto] Pop' });
+    await adapter.setPlaylistTracks(pl, ['111']);
     expect(api.playlist_tracks).toHaveBeenCalledWith(expect.objectContaining({ op: 'add', pid: 900, tracks: '111' }));
+  });
+
+  it('getPlaylistTracks returns current track ids as strings', async () => {
+    const api = fakeApi();
+    api.playlist_detail = vi.fn(async () => ({ body: { playlist: { trackIds: [{ id: 111 }, { id: 222 }] } } }));
+    const adapter = makeNeteaseAdapter({ cookie: 'c', uid: '1', api });
+    expect(await adapter.getPlaylistTracks({ id: '900', name: '[Auto] Pop' })).toEqual(['111', '222']);
   });
 });
 ```
@@ -1173,12 +1243,18 @@ export function makeNeteaseAdapter(deps: { cookie: string; uid: string; api: Net
     async getServiceTags(): Promise<string[]> {
       return []; // NetEase exposes no reliable per-track genre
     },
-    async ensurePlaylist(name: string): Promise<PlaylistRef> {
+    async findPlaylist(name: string): Promise<PlaylistRef | null> {
       const mine = await api.user_playlist({ uid, cookie });
       const found = (mine.body.playlist as any[]).find((p) => p.name === name);
-      if (found) return { id: String(found.id), name };
+      return found ? { id: String(found.id), name } : null;
+    },
+    async createPlaylist(name: string): Promise<PlaylistRef> {
       const created = await api.playlist_create({ name, cookie });
       return { id: String(created.body.id), name };
+    },
+    async getPlaylistTracks(pl: PlaylistRef): Promise<string[]> {
+      const detail = await api.playlist_detail({ id: pl.id, cookie });
+      return (detail.body.playlist.trackIds ?? []).map((t: any) => String(t.id));
     },
     async setPlaylistTracks(pl: PlaylistRef, trackIds: string[]): Promise<void> {
       const detail = await api.playlist_detail({ id: pl.id, cookie });
@@ -1198,7 +1274,7 @@ export function makeNeteaseAdapter(deps: { cookie: string; uid: string; api: Net
 - [ ] **Step 4: Run test to verify it passes**
 
 Run: `npx vitest run tests/adapters/netease.test.ts`
-Expected: PASS (2 tests).
+Expected: PASS (4 tests).
 
 - [ ] **Step 5: Commit**
 
@@ -1220,7 +1296,7 @@ git commit -m "feat: add NetEase Cloud Music adapter"
   - `interface QQMusicClient { getFavorites(): Promise<Array<{ mid: string; name: string; singer: string; album?: string; genre?: string }>>; listPlaylists(): Promise<Array<{ id: string; name: string }>>; createPlaylist(name: string): Promise<string>; getPlaylistTrackMids(id: string): Promise<string[]>; addTracks(id: string, mids: string[]): Promise<void>; removeTracks(id: string, mids: string[]): Promise<void> }`
   - `function makeQQMusicAdapter(deps: { client: QQMusicClient }): MusicServiceAdapter`
 
-Notes: QQ's unofficial endpoints vary by wrapper, so this adapter depends on a narrow injected `QQMusicClient` (implemented against whichever HTTP wrapper is chosen at execution time, behind this interface). `getServiceTags` returns the track's `genre` field when present (QQ does expose coarse genre) - this is why QQ benefits from the service-tags fallback where NetEase does not.
+Notes: QQ's unofficial endpoints vary by wrapper, so this adapter depends on a narrow injected `QQMusicClient` (implemented against whichever HTTP wrapper is chosen at execution time, behind this interface). `getServiceTags` returns the track's `genre` field when present (QQ does expose coarse genre) - this is why QQ benefits from the service-tags fallback where NetEase does not. `findPlaylist` looks up an owned playlist by name via `listPlaylists` (returns ref or null); `createPlaylist` calls `client.createPlaylist`; `getPlaylistTracks` returns `client.getPlaylistTrackMids`; `setPlaylistTracks` makes the playlist contain exactly `trackIds` by reading current mids, `diffPlaylist`, then `addTracks`/`removeTracks`.
 
 - [ ] **Step 1: Write the failing test**
 
@@ -1250,13 +1326,28 @@ describe('qq music adapter', () => {
     expect(await adapter.getServiceTags(tracks[0])).toEqual(['pop']);
   });
 
-  it('creates a playlist and adds tracks via diff', async () => {
+  it('findPlaylist returns null when no owned playlist matches', async () => {
+    const adapter = makeQQMusicAdapter({ client: fakeClient() });
+    expect(await adapter.findPlaylist('[Auto] Pop')).toBeNull();
+  });
+
+  it('createPlaylist creates and setPlaylistTracks adds the diff', async () => {
     const client = fakeClient();
     const adapter = makeQQMusicAdapter({ client });
-    const pl = await adapter.ensurePlaylist('[Auto] Pop');
-    await adapter.setPlaylistTracks(pl, ['m1']);
+    const pl = await adapter.createPlaylist('[Auto] Pop');
     expect(client.createPlaylist).toHaveBeenCalledWith('[Auto] Pop');
+    expect(pl).toEqual({ id: 'p900', name: '[Auto] Pop' });
+    await adapter.setPlaylistTracks(pl, ['m1']);
     expect(client.addTracks).toHaveBeenCalledWith('p900', ['m1']);
+  });
+
+  it('setPlaylistTracks removes stale tracks not in the desired set', async () => {
+    const client = fakeClient();
+    client.getPlaylistTrackMids = vi.fn(async () => ['m1', 'mStale']);
+    const adapter = makeQQMusicAdapter({ client });
+    await adapter.setPlaylistTracks({ id: 'p900', name: '[Auto] Pop' }, ['m1']);
+    expect(client.removeTracks).toHaveBeenCalledWith('p900', ['mStale']);
+    expect(client.addTracks).not.toHaveBeenCalled();
   });
 });
 ```
@@ -1307,11 +1398,16 @@ export function makeQQMusicAdapter(deps: { client: QQMusicClient }): MusicServic
       const g = genreByMid.get(track.id);
       return g ? [g] : [];
     },
-    async ensurePlaylist(name: string): Promise<PlaylistRef> {
+    async findPlaylist(name: string): Promise<PlaylistRef | null> {
       const existing = (await client.listPlaylists()).find((p) => p.name === name);
-      if (existing) return { id: existing.id, name };
+      return existing ? { id: existing.id, name } : null;
+    },
+    async createPlaylist(name: string): Promise<PlaylistRef> {
       const id = await client.createPlaylist(name);
       return { id, name };
+    },
+    async getPlaylistTracks(pl: PlaylistRef): Promise<string[]> {
+      return client.getPlaylistTrackMids(pl.id);
     },
     async setPlaylistTracks(pl: PlaylistRef, trackIds: string[]): Promise<void> {
       const current = await client.getPlaylistTrackMids(pl.id);
@@ -1326,7 +1422,7 @@ export function makeQQMusicAdapter(deps: { client: QQMusicClient }): MusicServic
 - [ ] **Step 4: Run test to verify it passes**
 
 Run: `npx vitest run tests/adapters/qqmusic.test.ts`
-Expected: PASS (2 tests).
+Expected: PASS (4 tests).
 
 - [ ] **Step 5: Commit**
 
