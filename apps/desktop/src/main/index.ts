@@ -14,6 +14,13 @@ function createWindow(): void {
       preload: join(__dirname, '../preload/index.mjs'),
       contextIsolation: true,
       nodeIntegration: false,
+      // The preload is emitted as ESM (index.mjs) and uses `import` syntax,
+      // which Electron's sandboxed preload loader cannot parse ("Cannot use
+      // import statement outside a module"). electron-vite's documented
+      // requirement is to run ESM preloads unsandboxed. contextIsolation:true
+      // and nodeIntegration:false remain the operative renderer-isolation
+      // controls and are unaffected by this.
+      sandbox: false,
     },
   });
   if (process.env['ELECTRON_RENDERER_URL']) {
@@ -26,7 +33,10 @@ function createWindow(): void {
 app.whenReady().then(async () => {
   let neteaseApi: any;
   try {
-    neteaseApi = await import('NeteaseCloudMusicApi');
+    const mod = await import('NeteaseCloudMusicApi');
+    // The CJS module's `module.exports` lands on `.default` when imported via
+    // dynamic import(); unwrap so e.g. neteaseApi.login_qr_key is a function.
+    neteaseApi = (mod as any).default ?? mod;
   } catch {
     neteaseApi = undefined;
   }
