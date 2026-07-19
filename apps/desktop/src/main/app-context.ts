@@ -52,11 +52,22 @@ export function makeAppContext(deps: {
     async pollLoginStatus(qrId) {
       const res = await qr.check(qrId);
       if (res.status === 'confirmed') {
-        const status = await deps.neteaseApi.login_status({ cookie: res.cookie });
+        let status: { body: any };
+        try {
+          status = await deps.neteaseApi.login_status({ cookie: res.cookie });
+        } catch (err) {
+          throw new Error(
+            `Failed to retrieve your NetEase profile after login: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        }
         const profile = status.body?.data?.profile ?? status.body?.profile;
+        const userId = profile?.userId;
+        if (userId === undefined || userId === null || userId === '') {
+          throw new Error('Login confirmed but could not read your NetEase profile (no userId). Please try again.');
+        }
         store.saveSession({
           cookie: res.cookie,
-          uid: String(profile?.userId ?? ''),
+          uid: String(userId),
           nickname: profile?.nickname,
         });
         services = null; // rebuild with the new session on next use
