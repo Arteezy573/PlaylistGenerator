@@ -1,0 +1,14 @@
+{
+  "name": "@playlist-generator/cli",
+  "version": "0.1.0",
+  "type": "module",
+  "bin": { "playlist-generator": "dist/cli.js" },
+  "dependencies": { "@playlist-generator/engine": "*" },
+  "optionalDependencies": { "NeteaseCloudMusicApi": "^4.25.0" },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "build": "tsc -p tsconfig.build.json",
+    "start": "tsx src/cli.ts"
+  }
+}

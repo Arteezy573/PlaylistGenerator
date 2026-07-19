@@ -1,14 +1,10 @@
 #!/usr/bin/env node
 import { join } from 'node:path';
 import { loadConfig, AppConfig } from './config.js';
-import { makeFileCache } from './genre/cache.js';
-import { makeMbClient } from './genre/musicbrainz.js';
-import { makeLastfmClient } from './genre/lastfm.js';
-import { makeGenreEngine } from './genre/engine.js';
-import { run } from './core/orchestrator.js';
-import { makeFileAdapter } from './adapters/file.js';
-import { makeNeteaseAdapter } from './adapters/netease.js';
-import { MusicServiceAdapter } from './core/domain.js';
+import {
+  makeFileCache, makeMbClient, makeLastfmClient, makeGenreEngine,
+  run, makeFileAdapter, makeNeteaseAdapter, MusicServiceAdapter,
+} from '@playlist-generator/engine';
 
 async function buildAdapter(service: string, cfg: AppConfig): Promise<MusicServiceAdapter> {
   if (service === 'file') {
@@ -29,7 +25,7 @@ async function buildAdapter(service: string, cfg: AppConfig): Promise<MusicServi
   if (service === 'qqmusic') {
     throw new Error(
       'QQ Music support is implemented but not yet wired to a live client. ' +
-        'A concrete QQMusicClient must be provided (see src/adapters/qqmusic.ts).',
+        'A concrete QQMusicClient must be provided (see packages/engine/src/adapters/qqmusic.ts).',
     );
   }
   throw new Error(`Unknown or unconfigured service: ${service}`);

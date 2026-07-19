@@ -1,5 +1,6 @@
 node_modules/
 dist/
+out/
 *.log
 
 # Local credentials, cookies, and cached API responses
