@@ -23,7 +23,12 @@ describe('loadConfig', () => {
   it('throws a clear, actionable error when the config file does not exist', async () => {
     dir = await mkdtemp(join(tmpdir(), 'cfg-'));
     const p = join(dir, 'nope', 'config.json');
-    await expect(loadConfig(p)).rejects.toThrow(new RegExp(p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
-    await expect(loadConfig(p)).rejects.not.toThrow(/ENOENT/);
+    try {
+      await loadConfig(p);
+      expect.fail('should have thrown');
+    } catch (err) {
+      expect((err as Error).message).toMatch(new RegExp(p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+      expect((err as Error).message).not.toMatch(/ENOENT/);
+    }
   });
 });

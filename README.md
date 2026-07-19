@@ -16,13 +16,15 @@ harness used for offline testing.
    ```
    `lastfmApiKey` is required. `netease` is only required if you run the
    `netease` service. `.config/` is gitignored - never commit credentials.
-3. NetEase support needs one optional package, which is not installed by
-   `npm install` alone:
+3. NetEase is declared as an optional dependency, so `npm install` installs it
+   automatically in most environments. If your install skips optional
+   dependencies (e.g. `npm install --no-optional`, or some CI setups) or the
+   optional install fails, install it manually with:
    ```
    npm install NeteaseCloudMusicApi
    ```
-   If it's missing, running the `netease` service fails with an explicit
-   error telling you to install it.
+   The CLI will print a clear message telling you to do this if the package is
+   missing at runtime.
 4. Run a dry run first: `npm start -- netease --dry-run`
 5. Apply: `npm start -- netease`
 
