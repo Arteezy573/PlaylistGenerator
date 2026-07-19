@@ -20,4 +20,10 @@ describe('loadConfig', () => {
     await writeFile(p, JSON.stringify({}));
     await expect(loadConfig(p)).rejects.toThrow(/lastfmApiKey/);
   });
+  it('throws a clear, actionable error when the config file does not exist', async () => {
+    dir = await mkdtemp(join(tmpdir(), 'cfg-'));
+    const p = join(dir, 'nope', 'config.json');
+    await expect(loadConfig(p)).rejects.toThrow(new RegExp(p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+    await expect(loadConfig(p)).rejects.not.toThrow(/ENOENT/);
+  });
 });

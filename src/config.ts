@@ -7,7 +7,17 @@ export interface AppConfig {
 }
 
 export async function loadConfig(path: string): Promise<AppConfig> {
-  const raw = await readFile(path, 'utf8');
+  let raw: string;
+  try {
+    raw = await readFile(path, 'utf8');
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
+      throw new Error(
+        `Config file not found at ${path}. Create it with at least: { "lastfmApiKey": "..." }`,
+      );
+    }
+    throw err;
+  }
   const cfg = JSON.parse(raw) as Partial<AppConfig>;
   if (!cfg.lastfmApiKey) {
     throw new Error(`Config at ${path} is missing required "lastfmApiKey"`);
