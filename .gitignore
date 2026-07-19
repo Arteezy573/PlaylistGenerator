@@ -1,0 +1,8 @@
+node_modules/
+dist/
+*.log
+
+# Local credentials, cookies, and cached API responses
+.config/
+.cache/
+*.local.json
