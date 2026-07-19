@@ -21,7 +21,7 @@ export function makeGenreEngine(deps: GenreEngineDeps) {
     async resolve(track: Track): Promise<GenreResult> {
       const key = `genre:${trackKey(track)}`;
       const cached = await deps.cache.get<GenreResult>(key);
-      if (cached) return cached;
+      if (cached !== null) return cached;
 
       const match = await deps.mb.lookupRecording(track);
       const artist = match?.artist ?? track.artist;

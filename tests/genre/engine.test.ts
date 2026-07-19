@@ -13,14 +13,22 @@ async function tmpCache() {
 }
 
 describe('genre engine', () => {
-  it('uses Last.fm tags when usable', async () => {
+  it('uses Last.fm tags when usable, looked up by the MusicBrainz canonical identity', async () => {
+    const romanizedTrack: Track = { id: '2', title: 'Qing Tian', artist: 'Jay Chou', sourceService: 'test' };
+    const lastfmCalls: Array<[string, string]> = [];
     const engine = makeGenreEngine({
       mb: { lookupRecording: async () => ({ mbid: 'm', artist: '周杰伦', title: '晴天' }) },
-      lastfm: { topTags: async () => [{ tag: 'mandopop', weight: 100 }] },
+      lastfm: {
+        topTags: async (artist, title) => {
+          lastfmCalls.push([artist, title]);
+          return [{ tag: 'mandopop', weight: 100 }];
+        },
+      },
       cache: await tmpCache(),
       getServiceTags: async () => [],
     });
-    expect(await engine.resolve(track)).toEqual({ bucket: 'Pop', source: 'lastfm' });
+    expect(await engine.resolve(romanizedTrack)).toEqual({ bucket: 'Pop', source: 'lastfm' });
+    expect(lastfmCalls).toEqual([['周杰伦', '晴天']]);
   });
 
   it('falls back to service tags when Last.fm has nothing usable', async () => {
