@@ -1,5 +1,6 @@
 import { MusicServiceAdapter, Track } from './domain.js';
 import { Bucket } from '../taxonomy.js';
+import { diffPlaylist } from './diff.js';
 
 export interface RunOptions {
   dryRun: boolean;
@@ -36,13 +37,22 @@ export async function run(
   }
 
   const buckets: BucketReport[] = [];
-  for (const [bucket, ids] of byBucket) {
+  for (const [bucket, desired] of byBucket) {
     const playlistName = `${prefix}${bucket}`;
+    const existing = await adapter.findPlaylist(playlistName);
+    const current = existing ? await adapter.getPlaylistTracks(existing) : [];
+    const { toAdd, toRemove } = diffPlaylist(current, desired);
     if (!opts.dryRun) {
-      const pl = await adapter.ensurePlaylist(playlistName);
-      await adapter.setPlaylistTracks(pl, ids);
+      const pl = existing ?? (await adapter.createPlaylist(playlistName));
+      await adapter.setPlaylistTracks(pl, desired);
     }
-    buckets.push({ bucket, playlistName, toAdd: ids.length, toRemove: 0, total: ids.length });
+    buckets.push({
+      bucket,
+      playlistName,
+      toAdd: toAdd.length,
+      toRemove: toRemove.length,
+      total: desired.length,
+    });
   }
 
   return {

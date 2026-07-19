@@ -2,17 +2,21 @@ import { describe, it, expect, vi } from 'vitest';
 import { run } from '../../src/core/orchestrator.js';
 import { MusicServiceAdapter, Track } from '../../src/core/domain.js';
 
-function makeAdapter(tracks: Track[]) {
+// currentByName: pre-existing managed playlists and their current track ids.
+function makeAdapter(tracks: Track[], currentByName: Record<string, string[]> = {}) {
+  const createPlaylist = vi.fn(async (name: string) => ({ id: name, name }));
   const setPlaylistTracks = vi.fn(async () => {});
   const adapter: MusicServiceAdapter = {
     name: 'test',
     authenticate: async () => {},
     getSavedTracks: async () => tracks,
     getServiceTags: async () => [],
-    ensurePlaylist: async (name) => ({ id: name, name }),
+    findPlaylist: async (name) => (name in currentByName ? { id: name, name } : null),
+    createPlaylist,
+    getPlaylistTracks: async (pl) => currentByName[pl.name] ?? [],
     setPlaylistTracks,
   };
-  return { adapter, setPlaylistTracks };
+  return { adapter, createPlaylist, setPlaylistTracks };
 }
 
 const tracks: Track[] = [
@@ -21,21 +25,33 @@ const tracks: Track[] = [
 ];
 
 const engine = {
-  resolve: async (t: Track) => ({ bucket: (t.id === 't1' ? 'Pop' : 'Rock') as const }),
+  resolve: async (t: Track) => ({ bucket: t.id === 't1' ? ('Pop' as const) : ('Rock' as const) }),
 };
 
 describe('run', () => {
   it('groups tracks into prefixed playlists and writes them', async () => {
-    const { adapter, setPlaylistTracks } = makeAdapter(tracks);
+    const { adapter, createPlaylist, setPlaylistTracks } = makeAdapter(tracks);
     const report = await run(adapter, engine, { dryRun: false });
+    expect(createPlaylist).toHaveBeenCalledWith('[Auto] Pop');
     expect(setPlaylistTracks).toHaveBeenCalledWith({ id: '[Auto] Pop', name: '[Auto] Pop' }, ['t1']);
     expect(setPlaylistTracks).toHaveBeenCalledWith({ id: '[Auto] Rock', name: '[Auto] Rock' }, ['t2']);
     expect(report.buckets.map((b) => b.bucket).sort()).toEqual(['Pop', 'Rock']);
   });
 
-  it('does not write in dry-run mode', async () => {
-    const { adapter, setPlaylistTracks } = makeAdapter(tracks);
+  it('reports a truthful diff against existing playlist contents', async () => {
+    // [Auto] Pop already contains t1 and a stale tX; desired is just [t1].
+    const { adapter } = makeAdapter(tracks, { '[Auto] Pop': ['t1', 'tX'] });
+    const report = await run(adapter, engine, { dryRun: true });
+    const pop = report.buckets.find((b) => b.bucket === 'Pop')!;
+    expect(pop.toAdd).toBe(0);      // t1 already present
+    expect(pop.toRemove).toBe(1);   // tX should be removed
+    expect(pop.total).toBe(1);
+  });
+
+  it('does not write or create in dry-run mode', async () => {
+    const { adapter, createPlaylist, setPlaylistTracks } = makeAdapter(tracks);
     await run(adapter, engine, { dryRun: true });
+    expect(createPlaylist).not.toHaveBeenCalled();
     expect(setPlaylistTracks).not.toHaveBeenCalled();
   });
 });

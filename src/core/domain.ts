@@ -18,7 +18,12 @@ export interface MusicServiceAdapter {
   authenticate(): Promise<void>;
   getSavedTracks(): Promise<Track[]>;
   getServiceTags(track: Track): Promise<string[]>;
-  ensurePlaylist(name: string): Promise<PlaylistRef>;
+  // Read-only lookup: returns null when no managed playlist of this name exists.
+  // Keeps dry-run side-effect-free (never creates a playlist just to inspect it).
+  findPlaylist(name: string): Promise<PlaylistRef | null>;
+  createPlaylist(name: string): Promise<PlaylistRef>;
+  getPlaylistTracks(pl: PlaylistRef): Promise<string[]>;
+  // Idempotent: make the playlist contain exactly trackIds.
   setPlaylistTracks(pl: PlaylistRef, trackIds: string[]): Promise<void>;
 }
 
