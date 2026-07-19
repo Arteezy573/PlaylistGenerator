@@ -3,8 +3,10 @@
   "version": "0.1.0",
   "type": "module",
   "main": "out/main/index.js",
-  "dependencies": { "@playlist-generator/engine": "*" },
-  "optionalDependencies": { "NeteaseCloudMusicApi": "^4.25.0" },
+  "dependencies": {
+    "@playlist-generator/engine": "*",
+    "NeteaseCloudMusicApi": "^4.25.0"
+  },
   "devDependencies": {
     "electron": "^31.0.0",
     "electron-vite": "^2.3.0",
@@ -20,6 +22,7 @@
   "scripts": {
     "dev": "electron-vite dev",
     "build": "electron-vite build",
+    "dist": "electron-vite build && electron-builder --win --config electron-builder.yml",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   }

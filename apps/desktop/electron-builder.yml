@@ -1,0 +1,9 @@
+appId: com.playlistgenerator.desktop
+productName: NetEase Playlist Organizer
+directories:
+  output: release
+files:
+  - out/**/*
+  - package.json
+win:
+  target: nsis
