@@ -48,6 +48,27 @@ describe('services', () => {
     ]);
   });
 
+  it('returns buckets in BUCKETS order even when resolution order diverges', async () => {
+    const { adapter } = makeAdapter();
+    const svc = makeServices({ adapter, engine });
+    await svc.getLikedSongs(); // populate cache
+    // s2 resolves to Metal, s1 resolves to Pop; passing s2 first means
+    // insertion order into the internal Map would be [Metal, Pop], but
+    // BUCKETS order is [..., Pop, ..., Metal, ...], so Pop must come first.
+    const buckets = await svc.classify(['s2', 's1']);
+    expect(buckets.map((b) => b.bucket)).toEqual(['Pop', 'Metal']);
+  });
+
+  it('silently skips unknown song ids during classify', async () => {
+    const { adapter } = makeAdapter();
+    const svc = makeServices({ adapter, engine });
+    await svc.getLikedSongs(); // populate cache
+    const buckets = await svc.classify(['s1', 'does-not-exist']);
+    expect(buckets).toEqual([
+      { bucket: 'Pop', songs: [{ id: 's1', title: '晴天', artist: '周杰伦', album: undefined }] },
+    ]);
+  });
+
   it('saves each group as a new playlist', async () => {
     const { adapter, createPlaylist, setPlaylistTracks } = makeAdapter();
     const svc = makeServices({ adapter, engine });
