@@ -40,7 +40,6 @@ async function main() {
   if (!service) {
     console.error('Usage: playlist-generator <file|netease|qqmusic> [--dry-run]');
     process.exit(1);
-    return;
   }
   const dryRun = flags.includes('--dry-run');
   const cfg = await loadConfig('.config/config.json');
@@ -60,7 +59,6 @@ async function main() {
   for (const b of report.buckets) {
     console.log(`  ${b.playlistName}: ${b.total} tracks (+${b.toAdd} -${b.toRemove})`);
   }
-  console.log(`  Unclassified: ${report.unresolved} tracks`);
 }
 
 main().catch((err) => {

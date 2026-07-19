@@ -1,6 +1,8 @@
 import { MusicServiceAdapter, PlaylistRef, Track } from '../core/domain.js';
 import { diffPlaylist } from '../core/diff.js';
 
+const NETEASE_SONG_DETAIL_BATCH = 500;
+
 type ApiFn = (params: Record<string, unknown>) => Promise<{ body: any }>;
 export interface NeteaseApi {
   likelist: ApiFn;
@@ -16,14 +18,22 @@ export function makeNeteaseAdapter(deps: { cookie: string; uid: string; api: Net
   return {
     name: 'netease',
     async authenticate() {
-      await api.likelist({ uid, cookie }); // throws if cookie invalid
+      const res = await api.likelist({ uid, cookie }); // throws if cookie invalid
+      if (res.body?.code && res.body.code !== 200) {
+        throw new Error(`NetEase authentication failed (code ${res.body.code}) - cookie may be expired`);
+      }
     },
     async getSavedTracks(): Promise<Track[]> {
       const liked = await api.likelist({ uid, cookie });
       const ids: number[] = liked.body.ids ?? [];
       if (ids.length === 0) return [];
-      const detail = await api.song_detail({ ids: ids.join(','), cookie });
-      return (detail.body.songs as any[]).map((s) => ({
+      const songs: any[] = [];
+      for (let i = 0; i < ids.length; i += NETEASE_SONG_DETAIL_BATCH) {
+        const chunk = ids.slice(i, i + NETEASE_SONG_DETAIL_BATCH);
+        const detail = await api.song_detail({ ids: chunk.join(','), cookie });
+        songs.push(...(detail.body.songs as any[]));
+      }
+      return songs.map((s) => ({
         id: String(s.id),
         title: s.name,
         artist: (s.ar ?? []).map((a: any) => a.name).join(', '),

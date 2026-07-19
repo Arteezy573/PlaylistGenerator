@@ -54,4 +54,32 @@ describe('run', () => {
     expect(createPlaylist).not.toHaveBeenCalled();
     expect(setPlaylistTracks).not.toHaveBeenCalled();
   });
+
+  it('reconciles a bucket that emptied out (stale managed playlist is cleared)', async () => {
+    // [Auto] Pop already contains t1 and tX, but no track resolves to Pop anymore.
+    const allRockEngine = {
+      resolve: async (_t: Track) => ({ bucket: 'Rock' as const }),
+    };
+    const { adapter, createPlaylist, setPlaylistTracks } = makeAdapter(tracks, {
+      '[Auto] Pop': ['t1', 'tX'],
+    });
+    const report = await run(adapter, allRockEngine, { dryRun: false });
+    expect(setPlaylistTracks).toHaveBeenCalledWith({ id: '[Auto] Pop', name: '[Auto] Pop' }, []);
+    const pop = report.buckets.find((b) => b.bucket === 'Pop')!;
+    expect(pop.toRemove).toBe(2);
+    expect(pop.total).toBe(0);
+    expect(createPlaylist).not.toHaveBeenCalledWith('[Auto] Pop');
+  });
+
+  it('does not create or write in dry-run mode even when a managed playlist emptied out', async () => {
+    const allRockEngine = {
+      resolve: async (_t: Track) => ({ bucket: 'Rock' as const }),
+    };
+    const { adapter, createPlaylist, setPlaylistTracks } = makeAdapter(tracks, {
+      '[Auto] Pop': ['t1', 'tX'],
+    });
+    await run(adapter, allRockEngine, { dryRun: true });
+    expect(createPlaylist).not.toHaveBeenCalled();
+    expect(setPlaylistTracks).not.toHaveBeenCalled();
+  });
 });

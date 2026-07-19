@@ -1,5 +1,5 @@
 import { MusicServiceAdapter, Track } from './domain.js';
-import { Bucket } from '../taxonomy.js';
+import { Bucket, BUCKETS } from '../taxonomy.js';
 import { diffPlaylist } from './diff.js';
 
 export interface RunOptions {
@@ -37,12 +37,15 @@ export async function run(
   }
 
   const buckets: BucketReport[] = [];
-  for (const [bucket, desired] of byBucket) {
+  for (const bucket of BUCKETS) {
+    const desired = byBucket.get(bucket) ?? [];
     const playlistName = `${prefix}${bucket}`;
     const existing = await adapter.findPlaylist(playlistName);
+    // Nothing desired and no managed playlist exists -> nothing to do.
+    if (desired.length === 0 && !existing) continue;
     const current = existing ? await adapter.getPlaylistTracks(existing) : [];
     const { toAdd, toRemove } = diffPlaylist(current, desired);
-    if (!opts.dryRun) {
+    if (!opts.dryRun && (toAdd.length > 0 || toRemove.length > 0)) {
       const pl = existing ?? (await adapter.createPlaylist(playlistName));
       await adapter.setPlaylistTracks(pl, desired);
     }
