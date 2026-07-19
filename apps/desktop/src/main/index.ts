@@ -1,6 +1,8 @@
-import { app, BrowserWindow } from 'electron';
+import { app, BrowserWindow, ipcMain } from 'electron';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { registerIpc } from './ipc.js';
+import { makeAppContext } from './app-context.js';
 
 const __dirname = fileURLToPath(new URL('.', import.meta.url));
 
@@ -21,7 +23,19 @@ function createWindow(): void {
   }
 }
 
-app.whenReady().then(createWindow);
+app.whenReady().then(async () => {
+  let neteaseApi: any;
+  try {
+    neteaseApi = await import('NeteaseCloudMusicApi');
+  } catch {
+    neteaseApi = undefined;
+  }
+  if (neteaseApi) {
+    const ctx = makeAppContext({ userDataDir: app.getPath('userData'), neteaseApi });
+    registerIpc(ipcMain, ctx);
+  }
+  createWindow();
+});
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
 });
