@@ -6,8 +6,13 @@ export function Library({ onClassified }: { onClassified: (c: ClassifiedBucket[]
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [query, setQuery] = useState('');
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => { window.api.getLikedSongs().then(setSongs); }, []);
+  useEffect(() => {
+    window.api.getLikedSongs()
+      .then(setSongs)
+      .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+  }, []);
 
   const shown = useMemo(
     () => songs.filter((s) => (s.title + s.artist).toLowerCase().includes(query.toLowerCase())),
@@ -23,8 +28,11 @@ export function Library({ onClassified }: { onClassified: (c: ClassifiedBucket[]
 
   const organize = async () => {
     setBusy(true);
+    setError(null);
     try {
       onClassified(await window.api.classify([...selected]));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
     }
@@ -33,6 +41,7 @@ export function Library({ onClassified }: { onClassified: (c: ClassifiedBucket[]
   return (
     <div>
       <h2>Your liked songs</h2>
+      {error && <p role="alert">{error}</p>}
       <input placeholder="Search" value={query} onChange={(e) => setQuery(e.target.value)} />
       <button onClick={() => setSelected(new Set(shown.map((s) => s.id)))}>Select all</button>
       <ul>

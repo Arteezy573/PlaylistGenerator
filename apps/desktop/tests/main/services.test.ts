@@ -77,4 +77,21 @@ describe('services', () => {
     expect(setPlaylistTracks).toHaveBeenCalledWith({ id: 'pid-My Pop', name: 'My Pop' }, ['s1']);
     expect(results).toEqual([{ name: 'My Pop', playlistId: 'pid-My Pop', added: 1 }]);
   });
+
+  it('reports a per-group error without aborting the remaining groups (partial success)', async () => {
+    const { adapter } = makeAdapter();
+    adapter.createPlaylist = vi.fn(async (name: string) => {
+      if (name === 'Bad') throw new Error('quota exceeded');
+      return { id: 'pid-' + name, name };
+    });
+    const svc = makeServices({ adapter, engine });
+    const results = await svc.savePlaylists([
+      { name: 'Bad', songIds: ['s1'] },
+      { name: 'Good', songIds: ['s2'] },
+    ]);
+    expect(results).toEqual([
+      { name: 'Bad', added: 0, error: 'quota exceeded' },
+      { name: 'Good', playlistId: 'pid-Good', added: 1 },
+    ]);
+  });
 });

@@ -10,12 +10,16 @@ export function TidyAndSave(
   const [state, setState] = useState<TidyState>(() => initTidy(classified));
   const [results, setResults] = useState<SaveResult[] | null>(null);
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const bucketIds = state.map((b) => b.id);
 
   const save = async () => {
     setBusy(true);
+    setError(null);
     try {
       setResults(await window.api.savePlaylists(toSaveGroups(state)));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
     }
@@ -25,7 +29,13 @@ export function TidyAndSave(
     return (
       <div>
         <h2>Done</h2>
-        <ul>{results.map((r) => <li key={r.name}>Created "{r.name}" - {r.added} songs</li>)}</ul>
+        <ul>
+          {results.map((r) => (
+            <li key={r.name}>
+              {r.error ? `Failed "${r.name}": ${r.error}` : `Created "${r.name}" - ${r.added} songs`}
+            </li>
+          ))}
+        </ul>
         <button onClick={onDone}>Back to library</button>
       </div>
     );
@@ -34,6 +44,7 @@ export function TidyAndSave(
   return (
     <div>
       <h2>Review genre groups</h2>
+      {error && <p role="alert">{error}</p>}
       {state.map((b) => (
         <section key={b.id}>
           <label>

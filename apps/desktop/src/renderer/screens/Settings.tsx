@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 
-export function Settings({ onClose }: { onClose: () => void }): React.JSX.Element {
+export function Settings(
+  { onClose, onLogout }: { onClose: () => void; onLogout: () => void },
+): React.JSX.Element {
   const [key, setKey] = useState('');
   const [saved, setSaved] = useState(false);
   useEffect(() => { window.api.getLastfmKey().then((k) => setKey(k ?? '')); }, []);
@@ -17,6 +19,7 @@ export function Settings({ onClose }: { onClose: () => void }): React.JSX.Elemen
       </button>
       {saved && <span> Saved</span>}
       <button onClick={onClose}>Close</button>
+      <button onClick={async () => { await window.api.logout(); onLogout(); }}>Log out</button>
     </div>
   );
 }

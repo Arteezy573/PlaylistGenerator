@@ -42,9 +42,13 @@ export function makeServices(deps: {
     async savePlaylists(groups: SaveGroup[]): Promise<SaveResult[]> {
       const results: SaveResult[] = [];
       for (const g of groups) {
-        const pl = await adapter.createPlaylist(g.name);
-        await adapter.setPlaylistTracks(pl, g.songIds);
-        results.push({ name: g.name, playlistId: pl.id, added: g.songIds.length });
+        try {
+          const pl = await adapter.createPlaylist(g.name);
+          await adapter.setPlaylistTracks(pl, g.songIds);
+          results.push({ name: g.name, playlistId: pl.id, added: g.songIds.length });
+        } catch (e) {
+          results.push({ name: g.name, added: 0, error: (e as Error).message });
+        }
       }
       return results;
     },

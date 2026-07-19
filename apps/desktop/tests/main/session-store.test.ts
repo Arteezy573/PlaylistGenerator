@@ -27,4 +27,12 @@ describe('session store', () => {
     store.setLastfmKey('abc');
     expect(makeSessionStore(dir).getLastfmKey()).toBe('abc');
   });
+  it('clearing the session does not wipe the last.fm key', () => {
+    dir = mkdtempSync(join(tmpdir(), 'sess-'));
+    const store = makeSessionStore(dir);
+    store.setLastfmKey('k');
+    store.saveSession({ cookie: 'c', uid: '42', nickname: 'Jie' });
+    store.clearSession();
+    expect(store.getLastfmKey()).toBe('k');
+  });
 });

@@ -29,6 +29,10 @@ export function makeAppContext(deps: {
   const qr = makeQrLogin(deps.neteaseApi);
   let services: Services | null = null;
 
+  function makeSessionAdapter(s: { cookie: string; uid: string }) {
+    return makeNeteaseAdapter({ cookie: s.cookie, uid: s.uid, api: deps.neteaseApi as any });
+  }
+
   function buildServices(): Services {
     const session = store.loadSession();
     if (!session) throw new Error('Not logged in');
@@ -76,7 +80,16 @@ export function makeAppContext(deps: {
     },
     async getSession() {
       const s = store.loadSession();
-      return s ? { loggedIn: true, nickname: s.nickname } : { loggedIn: false };
+      if (!s) return { loggedIn: false };
+      const adapter = makeSessionAdapter(s);
+      try {
+        await adapter.authenticate();
+        return { loggedIn: true, nickname: s.nickname };
+      } catch {
+        store.clearSession();
+        services = null;
+        return { loggedIn: false };
+      }
     },
     async logout() { store.clearSession(); services = null; },
     getLikedSongs: () => svc().getLikedSongs(),

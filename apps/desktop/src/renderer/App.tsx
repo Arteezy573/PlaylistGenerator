@@ -16,7 +16,14 @@ export function App(): React.JSX.Element {
     window.api.getSession().then((s) => { if (s.loggedIn) setPhase('library'); });
   }, []);
 
-  if (showSettings) return <Settings onClose={() => setShowSettings(false)} />;
+  if (showSettings) {
+    return (
+      <Settings
+        onClose={() => setShowSettings(false)}
+        onLogout={async () => { setShowSettings(false); setPhase('login'); }}
+      />
+    );
+  }
   return (
     <div>
       <button onClick={() => setShowSettings(true)}>Settings</button>
