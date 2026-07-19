@@ -7,12 +7,24 @@ const LABEL: Record<string, string> = {
   expired: 'QR code expired',
 };
 
-export function Login({ onLoggedIn }: { onLoggedIn: () => void }): React.JSX.Element {
+export function Login({
+  onLoggedIn,
+  pollIntervalMs = 2000,
+}: {
+  onLoggedIn: () => void;
+  pollIntervalMs?: number;
+}): React.JSX.Element {
   const [img, setImg] = useState('');
   const [status, setStatus] = useState<string>('pending');
   const [error, setError] = useState<string | null>(null);
+  const [generation, setGeneration] = useState(0);
   const qrId = useRef<string>('');
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
+  const onLoggedInRef = useRef(onLoggedIn);
+  const inFlight = useRef(false);
+  const done = useRef(false);
+
+  onLoggedInRef.current = onLoggedIn;
 
   const start = useCallback(async () => {
     setError(null);
@@ -20,28 +32,35 @@ export function Login({ onLoggedIn }: { onLoggedIn: () => void }): React.JSX.Ele
     qrId.current = id;
     setImg(qrImageDataUrl);
     setStatus('pending');
+    setGeneration((g) => g + 1);
   }, []);
 
   useEffect(() => { start(); }, [start]);
 
   useEffect(() => {
     timer.current = setInterval(async () => {
-      if (!qrId.current) return;
+      if (!qrId.current || inFlight.current || done.current) return;
+      inFlight.current = true;
       try {
         const res = await window.api.pollLoginStatus(qrId.current);
         setError(null);
         setStatus(res.status);
         if (res.status === 'confirmed') {
           if (timer.current) clearInterval(timer.current);
-          onLoggedIn();
+          if (!done.current) {
+            done.current = true;
+            onLoggedInRef.current();
+          }
         }
         if (res.status === 'expired' && timer.current) clearInterval(timer.current);
       } catch (err) {
         setError(err instanceof Error ? err.message : String(err));
+      } finally {
+        inFlight.current = false;
       }
-    }, 2000);
+    }, pollIntervalMs);
     return () => { if (timer.current) clearInterval(timer.current); };
-  }, [onLoggedIn]);
+  }, [generation, pollIntervalMs]);
 
   return (
     <div>
