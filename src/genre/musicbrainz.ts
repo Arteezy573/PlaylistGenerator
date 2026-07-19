@@ -5,10 +5,13 @@ export interface MbClient { lookupRecording(track: Track): Promise<MbMatch | nul
 
 const UA = 'playlist-generator/0.1 ( https://github.com/local/playlist-generator )';
 
+function escapeLucene(s: string): string {
+  return s.replace(/[+\-&|!(){}\[\]^"~*?:\\/]/g, '\\$&');
+}
+
 function buildQuery(track: Track): string {
   if (track.isrc) return `isrc:${track.isrc}`;
-  const esc = (s: string) => s.replace(/["\\]/g, '\\$&');
-  return `recording:"${esc(track.title)}" AND artist:"${esc(track.artist)}"`;
+  return `recording:"${escapeLucene(track.title)}" AND artist:"${escapeLucene(track.artist)}"`;
 }
 
 export function makeMbClient(deps: { fetchFn?: typeof fetch } = {}): MbClient {
